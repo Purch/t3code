@@ -122,6 +122,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
+  narrowProjectGroupToEnvironments,
   projectGroupsSpanEnvironments,
   resolveSidebarProjectScope,
   getSidebarProjectSettingsKey,
@@ -1221,6 +1222,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const {
     projectScopeKeys: chosenProjectScopeKeys,
     projectGroups: chosenProjectGroups,
+    pickableGroups: chosenPickableGroups,
+    newThreadGroups: chosenNewThreadGroups,
     scopedProjectKeys: chosenScopeProjectKeys,
     environmentIds: chosenEnvironmentScopeIds,
   } = resolveSidebarProjectScope({
@@ -1243,10 +1246,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
-  const routeRowThreadKey =
-    routeThreadRef === null
-      ? null
-      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  const routeRowThreadRef =
+    routeThreadRef === null ? null : resolveListedAncestorThreadRef(routeThreadRef, threads);
+  const routeRowThreadKey = routeRowThreadRef === null ? null : scopedThreadKey(routeRowThreadRef);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1278,8 +1280,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
+  // A thread on a chosen machine was hidden by the project scope alone.
+  const revealKeepsEnvironmentScope =
+    revealWidensScope &&
+    routeRowThreadRef !== null &&
+    chosenEnvironmentScopeIds.includes(routeRowThreadRef.environmentId);
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
-  const environmentScopeIds = revealWidensScope ? [] : chosenEnvironmentScopeIds;
+  const environmentScopeIds =
+    revealWidensScope && !revealKeepsEnvironmentScope ? [] : chosenEnvironmentScopeIds;
   const inEnvironmentScope = (environmentId: string) =>
     environmentScopeIds.length === 0 || environmentScopeIds.includes(environmentId);
   const scopeParts = [
@@ -1298,15 +1306,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // scope. Route changes arrive from history, links and the palette, and only this
   // component holds the project groups that decide a widening, so no single
   // navigation handler can make the write.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project scope back to the persisted sidebar scope and clears selection
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project and machine scope back to the persisted sidebar scope and clears selection
   useEffect(() => {
     if (!revealWidensScope) return;
     clearSelection();
     setPersistedProjectScopeKeys([]);
-    setPersistedEnvironmentScopeIds([]);
+    if (!revealKeepsEnvironmentScope) setPersistedEnvironmentScopeIds([]);
   }, [
     clearSelection,
     revealWidensScope,
+    revealKeepsEnvironmentScope,
     setPersistedProjectScopeKeys,
     setPersistedEnvironmentScopeIds,
   ]);
@@ -1321,9 +1330,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
-  const scopedProjectRefs = scopedProjectGroups.flatMap((project) =>
-    project.memberProjectRefs.filter((projectRef) => inEnvironmentScope(projectRef.environmentId)),
-  );
+  const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   // Only machines that hold projects can hold threads, so only they are offered.
   const environmentScopeOptions = [...environmentLabelById].flatMap(([environmentId, label]) =>
     projectGroups.some((group) =>
@@ -1333,14 +1340,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : [],
   );
   const environmentScopeGroups =
-    environmentScopeIds.length === 0
-      ? scopeGroups
-      : scopeGroups.filter((group) =>
-          group.memberProjectRefs.some((projectRef) =>
-            inEnvironmentScope(projectRef.environmentId),
-          ),
-        );
-  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+    environmentScopeIds.length === 0 ? scopeGroups : chosenPickableGroups;
+  const scopedProjectKeys = !revealWidensScope
+    ? chosenScopeProjectKeys
+    : revealKeepsEnvironmentScope
+      ? resolveSidebarProjectScope({
+          groups: projectGroups,
+          keys: [],
+          environmentIds: environmentScopeIds,
+        }).scopedProjectKeys
+      : null;
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
@@ -1511,12 +1520,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)].filter(
-            (group) =>
-              environmentScopeIds.length === 0 ||
-              group.memberProjectRefs.some((projectRef) =>
-                inEnvironmentScope(projectRef.environmentId),
-              ),
+          [...scopeGroups, ...projectGroups.filter((project) => project.archived)].flatMap(
+            (group) => narrowProjectGroupToEnvironments(group, environmentScopeIds) ?? [],
           )
         : scopedProjectGroups
       : null,
@@ -3704,7 +3709,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
-      scopedProjectGroups: boringSidebarEnabled ? [] : scopedProjectGroups,
+      scopedProjectGroups: boringSidebarEnabled || revealWidensScope ? [] : chosenNewThreadGroups,
       viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
     });
     if (scopedProjectRef) {
@@ -3713,6 +3718,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     if (
+      // The current project may sit on a machine the sidebar hides; Shift still asks for it.
+      (environmentScopeIds.length === 0 || event?.shiftKey) &&
       shouldCreateNewThreadInCurrentProject(
         event?.shiftKey ?? false,
         scopeGroups.length,

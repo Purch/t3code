@@ -54,35 +54,43 @@ describe("environment grouping", () => {
       title: "primary-only",
       workspaceRoot: "/tmp/primary-only",
     });
+    const remoteOnly = makeProject({
+      id: ProjectId.make("remote-only"),
+      environmentId: remoteEnvironmentId,
+      title: "remote-only",
+      workspaceRoot: "/tmp/remote-only",
+    });
     const groups = buildSidebarProjectSnapshots({
-      projects: [sharedPrimary, sharedRemote, primaryOnly],
+      projects: [sharedPrimary, sharedRemote, primaryOnly, remoteOnly],
       settings: defaultGroupingSettings,
       primaryEnvironmentId,
       resolveEnvironmentLabel: () => null,
     });
     const primaryOnlyKey = groups.find((group) => group.displayName === "primary-only")!.projectKey;
     const scope = (keys: string[], environmentIds: string[]) =>
-      resolveSidebarProjectScope({ groups, keys, environmentIds, canClearMissingScope: true });
+      resolveSidebarProjectScope({ groups, keys, environmentIds });
+    const remoteKeys = [
+      `${remoteEnvironmentId}:${sharedRemote.id}`,
+      `${remoteEnvironmentId}:${remoteOnly.id}`,
+    ];
 
     // An environment alone scopes every project on it.
-    expect([...(scope([], [remoteEnvironmentId]).scopedProjectKeys ?? [])]).toEqual([
-      `${remoteEnvironmentId}:${sharedRemote.id}`,
+    expect([...(scope([], [remoteEnvironmentId]).scopedProjectKeys ?? [])].toSorted()).toEqual(
+      remoteKeys.toSorted(),
+    );
+    // A project that spans environments keeps only its members on the chosen ones, so a
+    // new thread there lands on a chosen environment.
+    const shared = scope([repositoryIdentity.canonicalKey], [remoteEnvironmentId]);
+    expect([...(shared.scopedProjectKeys ?? [])]).toEqual([remoteKeys[0]]);
+    expect(shared.newThreadGroups.map((group) => group.memberProjectRefs)).toEqual([
+      [{ environmentId: remoteEnvironmentId, projectId: sharedRemote.id }],
     ]);
-    // A project that spans environments keeps only its members on the chosen ones.
-    expect([
-      ...(scope([repositoryIdentity.canonicalKey], [remoteEnvironmentId]).scopedProjectKeys ?? []),
-    ]).toEqual([`${remoteEnvironmentId}:${sharedRemote.id}`]);
     // A chosen project with nothing on the chosen environments drops out of the scope.
     const outside = scope([primaryOnlyKey], [remoteEnvironmentId]);
     expect(outside.projectScopeKeys).toEqual([]);
-    expect([...(outside.scopedProjectKeys ?? [])]).toEqual([
-      `${remoteEnvironmentId}:${sharedRemote.id}`,
-    ]);
-    // An environment that holds no projects reads as all environments once snapshots load.
+    expect([...(outside.scopedProjectKeys ?? [])].toSorted()).toEqual(remoteKeys.toSorted());
+    // An environment that holds no projects, such as a removed one, reads as all environments.
     expect(scope([], ["env-gone"])).toMatchObject({ environmentIds: [], scopedProjectKeys: null });
-    expect(
-      resolveSidebarProjectScope({ groups, keys: [], environmentIds: ["env-gone"] }).environmentIds,
-    ).toEqual(["env-gone"]);
   });
 
   it("reuses a grouping index only for the same project snapshot and grouping inputs", () => {
