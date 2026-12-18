@@ -116,6 +116,7 @@ import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
+  isPickableProjectMember,
   isSubfolderOfRepositoryGroup,
   pickableProjectGroups,
   selectProjectGroupingSettings,
@@ -1420,7 +1421,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const startThreadInProjectFolder = useStableCallback((folderGroup: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
-    const group = narrowProjectGroupToEnvironments(folderGroup, environmentScopeIds) ?? folderGroup;
+    const narrowed = narrowProjectGroupToEnvironments(folderGroup, environmentScopeIds);
+    // A folder kept for threads in an archived checkout still starts new ones in a live one.
+    const group = narrowed?.memberProjects.some(isPickableProjectMember) ? narrowed : folderGroup;
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
       preferredProjectRef: resolveThreadActionProjectRef({
@@ -1536,7 +1539,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      scopedProjectGroups.length > 0 || (group.pinned && environmentScopeGroups.includes(group)),
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -4288,6 +4291,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   const project = projectByKey.get(key);
                                   return project &&
                                     project.archivedAt == null &&
+                                    inEnvironmentScope(projectRef.environmentId) &&
                                     connectedEnvironmentIds.includes(projectRef.environmentId) &&
                                     readEnvironmentThreadGroupsEnabled(projectRef.environmentId) &&
                                     readEnvironmentScope(
