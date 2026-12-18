@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildSidebarProjectPickerEntries,
   buildSidebarProjectSnapshots,
+  narrowProjectGroupToEnvironments,
   resolveSidebarProjectScope,
 } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
@@ -106,6 +107,36 @@ describe("environment grouping", () => {
         environmentIds: [remoteEnvironmentId],
       }).newThreadGroups,
     ).toEqual([]);
+    // Narrowing keeps the group's own checkout while it is still chosen.
+    const thirdEnvironmentId = EnvironmentId.make("env-third");
+    const threeMachines = buildSidebarProjectSnapshots({
+      projects: [
+        { ...sharedRemote },
+        sharedPrimary,
+        makeProject({
+          id: ProjectId.make("shared-third"),
+          environmentId: thirdEnvironmentId,
+          repositoryIdentity,
+        }),
+      ],
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: () => null,
+    });
+    expect(
+      narrowProjectGroupToEnvironments(threeMachines[0]!, [
+        remoteEnvironmentId,
+        primaryEnvironmentId,
+      ]),
+    ).toMatchObject({ environmentId: primaryEnvironmentId, id: sharedPrimary.id });
+    // With every project on one environment there is nothing to narrow.
+    expect(
+      resolveSidebarProjectScope({
+        groups: groups.filter((group) => group.displayName === "primary-only"),
+        keys: [],
+        environmentIds: [primaryEnvironmentId],
+      }),
+    ).toMatchObject({ environmentIds: [], scopedProjectKeys: null });
     // An environment that holds no projects, such as a removed one, reads as all environments.
     expect(scope([], ["env-gone"])).toMatchObject({ environmentIds: [], scopedProjectKeys: null });
   });

@@ -1356,7 +1356,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) setOpenMobile(false);
     const narrowed = narrowProjectGroupToEnvironments(folderGroup, environmentScopeIds);
     // A folder kept for threads in an archived checkout still starts new ones in a live one.
-    const group = narrowed?.memberProjects.some(isPickableProjectMember) ? narrowed : folderGroup;
+    const group =
+      narrowed !== null &&
+      (narrowed.memberProjects.some(isPickableProjectMember) ||
+        !folderGroup.memberProjects.some(isPickableProjectMember))
+        ? narrowed
+        : folderGroup;
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
       preferredProjectRef: resolveThreadActionProjectRef({
@@ -1462,10 +1467,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)].filter((group) =>
-            group.memberProjectRefs.some((projectRef) =>
-              inEnvironmentScope(projectRef.environmentId),
-            ),
+          [...scopeGroups, ...projectGroups.filter((project) => project.archived)].filter(
+            (group) =>
+              environmentScopeIds.length === 0 ||
+              group.memberProjectRefs.some((projectRef) =>
+                inEnvironmentScope(projectRef.environmentId),
+              ),
           )
         : scopedProjectGroups
       : null,
