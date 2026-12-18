@@ -1232,6 +1232,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A thread on a chosen machine was hidden by the project scope alone.
   const revealKeepsEnvironmentScope =
     revealWidensScope &&
+    chosenProjectScopeKeys.length > 0 &&
     routeRowThreadRef !== null &&
     chosenEnvironmentScopeIds.includes(routeRowThreadRef.environmentId);
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
@@ -1260,11 +1261,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!revealWidensScope) return;
     clearSelection();
     setPersistedProjectScopeKeys([]);
-    if (!revealKeepsEnvironmentScope) setPersistedEnvironmentScopeIds([]);
+    // A machine that has not loaded yet scopes nothing, so its stored id is kept.
+    if (!revealKeepsEnvironmentScope && chosenEnvironmentScopeIds.length > 0) {
+      setPersistedEnvironmentScopeIds([]);
+    }
   }, [
     clearSelection,
     revealWidensScope,
     revealKeepsEnvironmentScope,
+    chosenEnvironmentScopeIds.length,
     setPersistedProjectScopeKeys,
     setPersistedEnvironmentScopeIds,
   ]);
@@ -1279,7 +1284,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
-  const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
+  const scopedProjectRefs = scopedProjectGroups.flatMap((project) =>
+    project.memberProjectRefs.filter((projectRef) => inEnvironmentScope(projectRef.environmentId)),
+  );
   // Only machines that hold projects can hold threads, so only they are offered.
   const environmentScopeOptions = [...environmentLabelById].flatMap(([environmentId, label]) =>
     projectGroups.some((group) =>
@@ -1344,8 +1351,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
-  const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
+  const startThreadInProjectFolder = useStableCallback((folderGroup: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
+    const group = narrowProjectGroupToEnvironments(folderGroup, environmentScopeIds) ?? folderGroup;
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
       preferredProjectRef: resolveThreadActionProjectRef({
@@ -1451,8 +1459,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)].flatMap(
-            (group) => narrowProjectGroupToEnvironments(group, environmentScopeIds) ?? [],
+          [...scopeGroups, ...projectGroups.filter((project) => project.archived)].filter((group) =>
+            group.memberProjectRefs.some((projectRef) =>
+              inEnvironmentScope(projectRef.environmentId),
+            ),
           )
         : scopedProjectGroups
       : null,

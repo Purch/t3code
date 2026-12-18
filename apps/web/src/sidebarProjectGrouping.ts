@@ -124,7 +124,10 @@ function resolveSidebarProjectScopeKeys(input: {
   ];
 }
 
-/** A project grouped across machines keeps only its members on the given ones. */
+/**
+ * A project grouped across machines keeps only its members on the given ones, and its
+ * representative is chosen among them the way the group's own is.
+ */
 export function narrowProjectGroupToEnvironments(
   group: SidebarProjectSnapshot,
   environmentIds: ReadonlyArray<string>,
@@ -135,8 +138,13 @@ export function narrowProjectGroupToEnvironments(
   );
   if (memberProjects.length === 0) return null;
   if (memberProjects.length === group.memberProjects.length) return group;
+  const pickableMembers = memberProjects.filter(isPickableProjectMember);
+  const representative = selectGroupDefaultProject(
+    pickableMembers.length > 0 ? pickableMembers : memberProjects,
+  )!;
   return {
     ...group,
+    ...representative,
     memberProjects,
     memberProjectRefs: group.memberProjectRefs.filter((ref) =>
       environmentIds.includes(ref.environmentId),
@@ -146,8 +154,8 @@ export function narrowProjectGroupToEnvironments(
 
 /**
  * Projects live in environments, so the environment scope narrows the project scope: a
- * chosen project with no member on the chosen environments drops out of it, and scoped
- * groups keep only their members there.
+ * chosen project with no member on the chosen environments drops out of it, and a new
+ * thread's groups keep only their members there.
  */
 export function resolveSidebarProjectScope(
   input: Parameters<typeof resolveSidebarProjectScopeKeys>[0] & {
@@ -162,8 +170,16 @@ export function resolveSidebarProjectScope(
   const environmentIds = (input.environmentIds ?? []).filter((environmentId) =>
     projectEnvironmentIds.has(environmentId),
   );
-  const pickableGroups = pickableProjectGroups(input.groups).flatMap(
-    (group) => narrowProjectGroupToEnvironments(group, environmentIds) ?? [],
+  const inEnvironments = (ref: ScopedProjectRef) =>
+    environmentIds.length === 0 || environmentIds.includes(ref.environmentId);
+  // A checkout archived on the chosen machines leaves nothing to start a thread in there.
+  const pickableGroups = pickableProjectGroups(input.groups).filter(
+    (group) =>
+      environmentIds.length === 0 ||
+      group.memberProjects.some(
+        (member) =>
+          isPickableProjectMember(member) && environmentIds.includes(member.environmentId),
+      ),
   );
   // Chosen projects off the chosen machines drop out but stay stored, like missing ones.
   const projectScopeKeys = resolveSidebarProjectScopeKeys(input).filter((key) => {
@@ -187,18 +203,17 @@ export function resolveSidebarProjectScope(
       ? null
       : new Set(
           scopedRefs.flatMap((ref) =>
-            environmentIds.length === 0 || environmentIds.includes(ref.environmentId)
-              ? [`${ref.environmentId}:${ref.projectId}`]
-              : [],
+            inEnvironments(ref) ? [`${ref.environmentId}:${ref.projectId}`] : [],
           ),
         );
   // With only machines chosen, one project there still says where a new thread belongs.
-  const newThreadGroups =
+  const newThreadGroups = (
     projectGroups.length > 0
       ? projectGroups
       : environmentIds.length > 0 && pickableGroups.length === 1
         ? pickableGroups
-        : [];
+        : []
+  ).flatMap((group) => narrowProjectGroupToEnvironments(group, environmentIds) ?? []);
   return {
     projectScopeKeys,
     projectGroups,
