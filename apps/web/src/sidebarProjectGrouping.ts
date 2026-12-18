@@ -139,9 +139,11 @@ export function narrowProjectGroupToEnvironments(
   if (memberProjects.length === 0) return null;
   if (memberProjects.length === group.memberProjects.length) return group;
   const pickableMembers = memberProjects.filter(isPickableProjectMember);
-  const representative = selectGroupDefaultProject(
-    pickableMembers.length > 0 ? pickableMembers : memberProjects,
-  )!;
+  const candidates = pickableMembers.length > 0 ? pickableMembers : memberProjects;
+  const representative =
+    candidates.find(
+      (member) => member.environmentId === group.environmentId && member.id === group.id,
+    ) ?? selectGroupDefaultProject(candidates)!;
   return {
     ...group,
     ...representative,
@@ -162,27 +164,38 @@ export function resolveSidebarProjectScope(
     readonly environmentIds?: ReadonlyArray<string>;
   },
 ) {
-  const projectEnvironmentIds = new Set<string>(
-    input.groups.flatMap((group) => group.memberProjectRefs.map((ref) => ref.environmentId)),
-  );
+  const requestedEnvironmentIds = input.environmentIds ?? [];
+  const projectEnvironmentIds =
+    requestedEnvironmentIds.length === 0
+      ? null
+      : new Set<string>(
+          input.groups.flatMap((group) => group.memberProjectRefs.map((ref) => ref.environmentId)),
+        );
   // A machine with no loaded projects, such as one removed or not yet synced, reads as all
-  // machines. The stored ids are left alone, so the scope returns with the machine.
-  const environmentIds = (input.environmentIds ?? []).filter((environmentId) =>
-    projectEnvironmentIds.has(environmentId),
-  );
+  // machines, and so does any choice once one machine holds every project. The stored ids
+  // are left alone, so the scope returns with the machines.
+  const environmentIds =
+    projectEnvironmentIds === null || projectEnvironmentIds.size < 2
+      ? []
+      : requestedEnvironmentIds.filter((environmentId) => projectEnvironmentIds.has(environmentId));
   const inEnvironments = (ref: ScopedProjectRef) =>
     environmentIds.length === 0 || environmentIds.includes(ref.environmentId);
-  // A checkout archived on the chosen machines leaves nothing to start a thread in there.
-  const pickableGroups = pickableProjectGroups(input.groups).filter(
-    (group) =>
-      environmentIds.length === 0 ||
-      group.memberProjects.some(
-        (member) =>
-          isPickableProjectMember(member) && environmentIds.includes(member.environmentId),
-      ),
-  );
+  const chosenKeys = resolveSidebarProjectScopeKeys(input);
+  // Without a filter nothing reads the ordered groups, so ordering them is skipped. A checkout
+  // archived on the chosen machines leaves nothing to start a thread in there.
+  const pickableGroups =
+    environmentIds.length === 0 && chosenKeys.length === 0
+      ? []
+      : pickableProjectGroups(input.groups).filter(
+          (group) =>
+            environmentIds.length === 0 ||
+            group.memberProjects.some(
+              (member) =>
+                isPickableProjectMember(member) && environmentIds.includes(member.environmentId),
+            ),
+        );
   // Chosen projects off the chosen machines drop out but stay stored, like missing ones.
-  const projectScopeKeys = resolveSidebarProjectScopeKeys(input).filter((key) => {
+  const projectScopeKeys = chosenKeys.filter((key) => {
     const group = input.groups.find((candidate) => candidate.projectKey === key);
     return (
       group === undefined ||
