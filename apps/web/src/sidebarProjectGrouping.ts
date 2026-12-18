@@ -113,7 +113,7 @@ function resolveSidebarProjectScopeKey(input: {
   return group?.projectKey ?? (input.canClearMissingScope ? null : input.key);
 }
 
-export function resolveSidebarProjectScopeKeys(input: {
+function resolveSidebarProjectScopeKeys(input: {
   readonly groups: ReadonlyArray<SidebarProjectSnapshot>;
   readonly keys: ReadonlyArray<string>;
   readonly settings?: ProjectGroupingSettings;
@@ -124,27 +124,50 @@ export function resolveSidebarProjectScopeKeys(input: {
   ];
 }
 
+/**
+ * Projects live in environments, so the environment scope narrows the project scope: a
+ * chosen project with no member on the chosen environments drops out of it.
+ */
 export function resolveSidebarProjectScope(
-  input: Parameters<typeof resolveSidebarProjectScopeKeys>[0],
+  input: Parameters<typeof resolveSidebarProjectScopeKeys>[0] & {
+    readonly environmentIds?: ReadonlyArray<string>;
+  },
 ) {
-  const projectScopeKeys = resolveSidebarProjectScopeKeys(input).filter(
-    (key) => !input.groups.some((group) => group.projectKey === key && group.archived),
+  const projectEnvironmentIds = new Set<string>(
+    input.groups.flatMap((group) => group.memberProjectRefs.map((ref) => ref.environmentId)),
   );
+  // Like a missing project, an environment without projects reads as all environments
+  // once every snapshot has loaded; the stored ids are left alone.
+  const environmentIds = (input.environmentIds ?? []).filter(
+    (environmentId) => !input.canClearMissingScope || projectEnvironmentIds.has(environmentId),
+  );
+  const inEnvironments = (ref: ScopedProjectRef) =>
+    environmentIds.length === 0 || environmentIds.includes(ref.environmentId);
+  const projectScopeKeys = resolveSidebarProjectScopeKeys(input).filter((key) => {
+    const group = input.groups.find((candidate) => candidate.projectKey === key);
+    return group === undefined || (!group.archived && group.memberProjectRefs.some(inEnvironments));
+  });
   const projectGroups =
     projectScopeKeys.length === 0
       ? []
       : pickableProjectGroups(input.groups).filter((group) =>
           projectScopeKeys.includes(group.projectKey),
         );
+  const scopedRefs =
+    projectGroups.length > 0
+      ? projectGroups.flatMap((group) => group.memberProjectRefs)
+      : environmentIds.length > 0
+        ? input.groups.flatMap((group) => group.memberProjectRefs)
+        : null;
   const scopedProjectKeys =
-    projectGroups.length === 0
+    scopedRefs === null
       ? null
       : new Set(
-          projectGroups.flatMap((group) =>
-            group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
+          scopedRefs.flatMap((ref) =>
+            inEnvironments(ref) ? [`${ref.environmentId}:${ref.projectId}`] : [],
           ),
         );
-  return { projectScopeKeys, projectGroups, scopedProjectKeys };
+  return { projectScopeKeys, projectGroups, scopedProjectKeys, environmentIds };
 }
 
 // Browser history, thread menus and pull-request actions can all ask for the same

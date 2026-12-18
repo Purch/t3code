@@ -17,6 +17,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectExpandedById: {},
     projectOrder: [],
     sidebarProjectScopeKeys: [],
+    sidebarEnvironmentScopeIds: [],
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
@@ -89,6 +90,7 @@ describe("parsePersistedState", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarEnvironmentScopeIds: [],
       pullRequestMergeMethod: "merge",
     });
   });
@@ -139,6 +141,7 @@ describe("uiStateStore persistence", () => {
     local.markThreadVisited("local", earlier);
     local.markThreadVisited("shared", earlier);
     local.markThreadUnread("unread", earlier);
+    local.setSidebarEnvironmentScopeIds(["env-work"]);
 
     persistState(
       makeUiState({
@@ -151,6 +154,7 @@ describe("uiStateStore persistence", () => {
 
     expect(JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY)!)).toMatchObject({
       pullRequestMergeMethod: "squash",
+      sidebarEnvironmentScopeIds: ["env-work"],
       projectExpandedById: { local: false, other: false },
       threadLastVisitedAtById: {
         local: earlier,
@@ -171,6 +175,7 @@ describe("uiStateStore persistence", () => {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      sidebarEnvironmentScopeIds: ["env-work", "env-garage"],
     });
 
     persistState(state);
@@ -188,6 +193,7 @@ describe("uiStateStore persistence", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarEnvironmentScopeIds: ["env-work", "env-garage"],
       sidebarProjectScopeKey: null,
       pullRequestMergeMethod: "merge",
     });
