@@ -82,13 +82,31 @@ describe("environment grouping", () => {
     // new thread there lands on a chosen environment.
     const shared = scope([repositoryIdentity.canonicalKey], [remoteEnvironmentId]);
     expect([...(shared.scopedProjectKeys ?? [])]).toEqual([remoteKeys[0]]);
-    expect(shared.newThreadGroups.map((group) => group.memberProjectRefs)).toEqual([
-      [{ environmentId: remoteEnvironmentId, projectId: sharedRemote.id }],
+    expect(shared.newThreadGroups).toMatchObject([
+      {
+        environmentId: remoteEnvironmentId,
+        id: sharedRemote.id,
+        memberProjectRefs: [{ environmentId: remoteEnvironmentId, projectId: sharedRemote.id }],
+      },
     ]);
     // A chosen project with nothing on the chosen environments drops out of the scope.
     const outside = scope([primaryOnlyKey], [remoteEnvironmentId]);
     expect(outside.projectScopeKeys).toEqual([]);
     expect([...(outside.scopedProjectKeys ?? [])].toSorted()).toEqual(remoteKeys.toSorted());
+    // A checkout archived on the chosen environment offers nothing to start a thread in.
+    const archivedRemote = buildSidebarProjectSnapshots({
+      projects: [sharedPrimary, { ...sharedRemote, archivedAt: "2026-01-02T00:00:00.000Z" }],
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: () => null,
+    });
+    expect(
+      resolveSidebarProjectScope({
+        groups: archivedRemote,
+        keys: [repositoryIdentity.canonicalKey],
+        environmentIds: [remoteEnvironmentId],
+      }).newThreadGroups,
+    ).toEqual([]);
     // An environment that holds no projects, such as a removed one, reads as all environments.
     expect(scope([], ["env-gone"])).toMatchObject({ environmentIds: [], scopedProjectKeys: null });
   });

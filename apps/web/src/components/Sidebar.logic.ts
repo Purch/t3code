@@ -1076,8 +1076,6 @@ export function resolveScopedNewThreadProjectRef<
   return (
     (input.viewed && memberAt(input.viewed.environmentId, input.viewed.projectId)) ??
     memberAt(group.environmentId, group.id) ??
-    // A group narrowed to other machines no longer holds its representative.
-    group.memberProjectRefs[0] ??
     null
   );
 }
