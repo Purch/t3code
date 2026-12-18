@@ -162,7 +162,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         const scopedProjectRef = resolveScopedNewThreadProjectRef({
           shiftKey: false,
           // The folder sidebar's header button always opens the picker.
-          scopedProjectGroups: settings.boringSidebarEnabled ? [] : scope.projectGroups,
+          scopedProjectGroups: settings.boringSidebarEnabled ? [] : scope.newThreadGroups,
           viewed: activeThread ?? activeDraftThread,
         });
         if (scopedProjectRef) {
@@ -171,6 +171,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
           return;
         }
         if (
+          // The current project may sit on a machine the sidebar hides.
+          scope.environmentIds.length > 0 ||
           !shouldCreateNewThreadInCurrentProject(
             false,
             groups.filter((group) => !group.archived).length,

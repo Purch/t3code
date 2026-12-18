@@ -69,7 +69,9 @@ export function SidebarEnvironmentScopeMenu({
     (environmentId) => environmentById.get(environmentId) ?? [],
   );
   const selectedKey =
-    selectedIds.length > 1 ? null : (selectedIds[0] ?? ALL_ENVIRONMENTS_SCOPE_VALUE);
+    selectedEnvironments.length > 1
+      ? null
+      : (selectedEnvironments[0]?.environmentId ?? ALL_ENVIRONMENTS_SCOPE_VALUE);
   const labelForKey = (key: string) =>
     environmentById.get(key)?.label ??
     (key === ALL_ENVIRONMENTS_SCOPE_VALUE ? gt`All machines` : key);
@@ -89,6 +91,7 @@ export function SidebarEnvironmentScopeMenu({
       open={menuState.open}
       onOpenChange={(open, eventDetails) => {
         if (eventDetails.isCanceled) return;
+        if (!open) highlightedKeyRef.current = null;
         dispatchMenu({ type: "open-changed", open });
       }}
       onItemHighlighted={(key) => {
@@ -153,13 +156,17 @@ export function SidebarEnvironmentScopeMenu({
             if (
               event.defaultPrevented ||
               event.nativeEvent.isComposing ||
+              event.keyCode === 229 ||
+              event.ctrlKey ||
+              event.altKey ||
+              event.metaKey ||
               !event.shiftKey ||
               event.key !== "Enter"
             ) {
               return;
             }
             const key = highlightedKeyRef.current;
-            if (key === null || !environmentById.has(key)) return;
+            if (key === null || !environmentById.has(key) || !filteredKeys.includes(key)) return;
             event.preventDefault();
             toggle(key);
           }}
@@ -173,7 +180,7 @@ export function SidebarEnvironmentScopeMenu({
             const environment = environmentById.get(key) ?? null;
             const isSelected = environment
               ? selectedIds.includes(environment.environmentId)
-              : selectedIds.length === 0;
+              : selectedEnvironments.length === 0;
             const label = labelForKey(key);
             return (
               <ComboboxItem

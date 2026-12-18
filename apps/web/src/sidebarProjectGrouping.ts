@@ -124,9 +124,30 @@ function resolveSidebarProjectScopeKeys(input: {
   ];
 }
 
+/** A project grouped across machines keeps only its members on the given ones. */
+export function narrowProjectGroupToEnvironments(
+  group: SidebarProjectSnapshot,
+  environmentIds: ReadonlyArray<string>,
+): SidebarProjectSnapshot | null {
+  if (environmentIds.length === 0) return group;
+  const memberProjects = group.memberProjects.filter((member) =>
+    environmentIds.includes(member.environmentId),
+  );
+  if (memberProjects.length === 0) return null;
+  if (memberProjects.length === group.memberProjects.length) return group;
+  return {
+    ...group,
+    memberProjects,
+    memberProjectRefs: group.memberProjectRefs.filter((ref) =>
+      environmentIds.includes(ref.environmentId),
+    ),
+  };
+}
+
 /**
  * Projects live in environments, so the environment scope narrows the project scope: a
- * chosen project with no member on the chosen environments drops out of it.
+ * chosen project with no member on the chosen environments drops out of it, and scoped
+ * groups keep only their members there.
  */
 export function resolveSidebarProjectScope(
   input: Parameters<typeof resolveSidebarProjectScopeKeys>[0] & {
@@ -136,23 +157,25 @@ export function resolveSidebarProjectScope(
   const projectEnvironmentIds = new Set<string>(
     input.groups.flatMap((group) => group.memberProjectRefs.map((ref) => ref.environmentId)),
   );
-  // Like a missing project, an environment without projects reads as all environments
-  // once every snapshot has loaded; the stored ids are left alone.
-  const environmentIds = (input.environmentIds ?? []).filter(
-    (environmentId) => !input.canClearMissingScope || projectEnvironmentIds.has(environmentId),
+  // A machine with no loaded projects, such as one removed or not yet synced, reads as all
+  // machines. The stored ids are left alone, so the scope returns with the machine.
+  const environmentIds = (input.environmentIds ?? []).filter((environmentId) =>
+    projectEnvironmentIds.has(environmentId),
   );
-  const inEnvironments = (ref: ScopedProjectRef) =>
-    environmentIds.length === 0 || environmentIds.includes(ref.environmentId);
+  const pickableGroups = pickableProjectGroups(input.groups).flatMap(
+    (group) => narrowProjectGroupToEnvironments(group, environmentIds) ?? [],
+  );
+  // Chosen projects off the chosen machines drop out but stay stored, like missing ones.
   const projectScopeKeys = resolveSidebarProjectScopeKeys(input).filter((key) => {
     const group = input.groups.find((candidate) => candidate.projectKey === key);
-    return group === undefined || (!group.archived && group.memberProjectRefs.some(inEnvironments));
+    return (
+      group === undefined ||
+      (!group.archived && pickableGroups.some((candidate) => candidate.projectKey === key))
+    );
   });
-  const projectGroups =
-    projectScopeKeys.length === 0
-      ? []
-      : pickableProjectGroups(input.groups).filter((group) =>
-          projectScopeKeys.includes(group.projectKey),
-        );
+  const projectGroups = pickableGroups.filter((group) =>
+    projectScopeKeys.includes(group.projectKey),
+  );
   const scopedRefs =
     projectGroups.length > 0
       ? projectGroups.flatMap((group) => group.memberProjectRefs)
@@ -164,10 +187,26 @@ export function resolveSidebarProjectScope(
       ? null
       : new Set(
           scopedRefs.flatMap((ref) =>
-            inEnvironments(ref) ? [`${ref.environmentId}:${ref.projectId}`] : [],
+            environmentIds.length === 0 || environmentIds.includes(ref.environmentId)
+              ? [`${ref.environmentId}:${ref.projectId}`]
+              : [],
           ),
         );
-  return { projectScopeKeys, projectGroups, scopedProjectKeys, environmentIds };
+  // With only machines chosen, one project there still says where a new thread belongs.
+  const newThreadGroups =
+    projectGroups.length > 0
+      ? projectGroups
+      : environmentIds.length > 0 && pickableGroups.length === 1
+        ? pickableGroups
+        : [];
+  return {
+    projectScopeKeys,
+    projectGroups,
+    pickableGroups,
+    newThreadGroups,
+    scopedProjectKeys,
+    environmentIds,
+  };
 }
 
 export function buildPhysicalToLogicalProjectKeyMap(input: {
