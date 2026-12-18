@@ -48,7 +48,7 @@ function identityKey(value: string) {
   return value;
 }
 
-function ProjectScopeRowIcon(props: {
+export function ScopeRowIcon(props: {
   readonly isSelected: boolean;
   readonly children: ReactNode;
 }) {
@@ -379,7 +379,7 @@ export function SidebarProjectScopeMenu({
                   if (project) handleProjectSettings(event, project);
                 }}
               >
-                <ProjectScopeRowIcon isSelected={isSelected}>
+                <ScopeRowIcon isSelected={isSelected}>
                   {project ? (
                     <ProjectFavicon
                       project={project}
@@ -390,7 +390,7 @@ export function SidebarProjectScopeMenu({
                   ) : (
                     <FolderIcon className="size-4 shrink-0" />
                   )}
-                </ProjectScopeRowIcon>
+                </ScopeRowIcon>
                 <span
                   className="min-w-0 truncate text-sm"
                   dir={project ? textDirection(label) : undefined}

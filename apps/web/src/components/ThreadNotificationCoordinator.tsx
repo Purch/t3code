@@ -492,16 +492,23 @@ export function startThreadNotifications(
       primaryEnvironmentId: registry.get(primaryEnvironmentIdAtom),
       resolveEnvironmentLabel: () => null,
     });
+    const { sidebarProjectScopeKeys, sidebarEnvironmentScopeIds } = useUiStateStore.getState();
     const scope = resolveSidebarProjectScope({
       groups,
-      keys: useUiStateStore.getState().sidebarProjectScopeKeys,
+      keys: sidebarProjectScopeKeys,
+      environmentIds: sidebarEnvironmentScopeIds,
       settings,
     });
     scopedProjectKeys = scope.scopedProjectKeys;
     closeHiddenPending();
   };
   const unsubscribeProjectScope = useUiStateStore.subscribe((state, previous) => {
-    if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) syncProjectScope();
+    if (
+      state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys ||
+      state.sidebarEnvironmentScopeIds !== previous.sidebarEnvironmentScopeIds
+    ) {
+      syncProjectScope();
+    }
   });
   const unsubscribeProjects = [
     registry.subscribe(environmentProjects.projectsAtom, syncProjectScope),

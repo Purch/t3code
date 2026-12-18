@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildSidebarProjectPickerEntries,
   buildSidebarProjectSnapshots,
+  resolveSidebarProjectScope,
 } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
 
@@ -40,6 +41,49 @@ function makeProject(overrides: Partial<Project> = {}): Project {
 }
 
 describe("environment grouping", () => {
+  it("narrows the sidebar project scope to the chosen environments", () => {
+    const sharedPrimary = makeProject({ repositoryIdentity });
+    const sharedRemote = makeProject({
+      id: ProjectId.make("shared-remote"),
+      environmentId: remoteEnvironmentId,
+      repositoryIdentity,
+    });
+    const primaryOnly = makeProject({
+      id: ProjectId.make("primary-only"),
+      title: "primary-only",
+      workspaceRoot: "/tmp/primary-only",
+    });
+    const groups = buildSidebarProjectSnapshots({
+      projects: [sharedPrimary, sharedRemote, primaryOnly],
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: () => null,
+    });
+    const primaryOnlyKey = groups.find((group) => group.displayName === "primary-only")!.projectKey;
+    const scope = (keys: string[], environmentIds: string[]) =>
+      resolveSidebarProjectScope({ groups, keys, environmentIds, canClearMissingScope: true });
+
+    // An environment alone scopes every project on it.
+    expect([...(scope([], [remoteEnvironmentId]).scopedProjectKeys ?? [])]).toEqual([
+      `${remoteEnvironmentId}:${sharedRemote.id}`,
+    ]);
+    // A project that spans environments keeps only its members on the chosen ones.
+    expect([
+      ...(scope([repositoryIdentity.canonicalKey], [remoteEnvironmentId]).scopedProjectKeys ?? []),
+    ]).toEqual([`${remoteEnvironmentId}:${sharedRemote.id}`]);
+    // A chosen project with nothing on the chosen environments drops out of the scope.
+    const outside = scope([primaryOnlyKey], [remoteEnvironmentId]);
+    expect(outside.projectScopeKeys).toEqual([]);
+    expect([...(outside.scopedProjectKeys ?? [])]).toEqual([
+      `${remoteEnvironmentId}:${sharedRemote.id}`,
+    ]);
+    // An environment that holds no projects reads as all environments once snapshots load.
+    expect(scope([], ["env-gone"])).toMatchObject({ environmentIds: [], scopedProjectKeys: null });
+    expect(
+      resolveSidebarProjectScope({ groups, keys: [], environmentIds: ["env-gone"] }).environmentIds,
+    ).toEqual(["env-gone"]);
+  });
+
   it("dedupes stale project rows before logical grouping", () => {
     const staleWithoutRepositoryIdentity = makeProject({
       id: ProjectId.make("project-stale"),
