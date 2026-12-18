@@ -303,7 +303,12 @@ import {
   isPickableProjectMember,
   pickableProjectGroups,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
+import { useUiStateStore } from "../uiStateStore";
+import {
+  buildSidebarProjectPickerEntries,
+  narrowProjectGroupToEnvironments,
+  resolveSidebarProjectScope,
+} from "../sidebarProjectGrouping";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
@@ -781,6 +786,12 @@ function OpenCommandPaletteDialog(props: {
     groups: pickableProjectGroups(projectGroups),
     preferredProjectRef: contextualProjectRef,
   });
+  const sidebarEnvironmentScopeIds = useUiStateStore((store) => store.sidebarEnvironmentScopeIds);
+  const newThreadEnvironmentIds = resolveSidebarProjectScope({
+    groups: projectGroups,
+    keys: [],
+    environmentIds: sidebarEnvironmentScopeIds,
+  }).environmentIds;
   const pickerProjects = projectPickerEntries.map(({ group, targetProject }) => ({
     ...targetProject,
     displayName: group.displayName,
@@ -1123,6 +1134,21 @@ function OpenCommandPaletteDialog(props: {
         pin: projectPin,
         runProject: async (project) => {
           const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+          // The sidebar's machine filter says where new work runs when the project is there.
+          const machineGroup =
+            group && narrowProjectGroupToEnvironments(group, newThreadEnvironmentIds);
+          if (machineGroup && machineGroup !== group) {
+            const [entry] = buildSidebarProjectPickerEntries({
+              groups: [machineGroup],
+              preferredProjectRef: contextualProjectRef,
+            });
+            if (entry) {
+              await handleNewThread(
+                scopeProjectRef(entry.targetProject.environmentId, entry.targetProject.id),
+              );
+              return;
+            }
+          }
           const contextualProjectIsEligible =
             contextualProjectRef !== null &&
             group?.memberProjects.some(
